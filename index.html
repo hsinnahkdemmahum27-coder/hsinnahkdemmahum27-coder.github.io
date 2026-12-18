@@ -96,6 +96,9 @@
 /* ============================================================
    عدّل المنتجات من هنا فقط: الاسم، القسم، السعر بعملة Pi، والرمز
    ============================================================ */
+// مجلد الصور على الموقع الأصلي
+const IMG_BASE = "https://hsinnahkdemmahum27-coder.github.io/";
+
 const PRODUCTS = [
   { name:"مهلبية",      cat:"حلويات",  price:0.7, icon:"🍮", img:"images/muhallebi.jpg" },
   { name:"أرز بحليب",   cat:"حلويات",  price:0.8, icon:"🍚", img:"images/rice-pudding.jpg" },
@@ -150,7 +153,8 @@ function render(){
     const thumbEl = card.querySelector(".thumb");
     if(p.img){
       const im = document.createElement("img");
-      im.src = p.img; im.alt = p.name; im.loading = "lazy";
+      im.src = IMG_BASE + p.img; im.alt = p.name; im.loading = "lazy";
+      // عنوان كامل: الصور تعمل حتى لو عُرضت الصفحة من نطاق آخر (مثل نطاق Pi)
       im.onerror = () => { thumbEl.textContent = p.icon; };
       thumbEl.appendChild(im);
     } else {
