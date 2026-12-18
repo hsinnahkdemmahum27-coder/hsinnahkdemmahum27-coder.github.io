@@ -184,11 +184,22 @@
       authed = true;
       var uname = auth && auth.user && auth.user.username ? auth.user.username : "";
       setStatus("تم تسجيل الدخول" + (uname ? " (@" + uname + ")" : "") + " — جاهز للدفع.", "ok");
+      showUserBanner(uname);
     } catch (e) {
       authed = false;
       setStatus("ما قدرنا نسجل الدخول بحساب Pi. افتح الصفحة داخل Pi Browser وحاول مرة ثانية.", "err");
     }
     updateSummary();
+  }
+
+  // نفس السطر العلوي الذي كان يعرضه السكربت القديم "Pi: username"
+  function showUserBanner(uname) {
+    if (!uname || document.getElementById("piUserBanner")) return;
+    var d = document.createElement("div");
+    d.id = "piUserBanner";
+    d.textContent = "Pi: " + uname;
+    d.style.cssText = "margin:14px 16px 0;padding:12px 14px;border-radius:14px;background:#e8f3ec;color:#1b6b3a;border:1px solid #bfe3cd;text-align:center;font-weight:700";
+    document.body.insertBefore(d, document.body.firstChild);
   }
 
   /* ====== ٦. الدفع ====== */
@@ -220,78 +231,118 @@
     var total = milli / 1000;
     var items = cart.map(function (i) { return { id: i.id, qty: i.qty }; });
 
+    // لازم مكتبة Pi موجودة فعلاً، وإلا نفشل بصوت عالي بدل ما يعلّق الزر
+    if (!window.Pi || typeof window.Pi.createPayment !== "function") {
+      setStatus("مكتبة Pi غير متاحة في هذه الصفحة. افتحها من داخل Pi Browser.", "err");
+      return;
+    }
+
     busy = true;
     updateSummary();
     setStatus("جاري فتح نافذة الدفع...", "");
 
+    var settled = false;
+    var opened = false;
+    var timer = setTimeout(function () {
+      if (settled || opened) return;
+      settled = true;
+      busy = false;
+      updateSummary();
+      setStatus("ما فتحت نافذة الدفع. أعد المحاولة، وإذا تكرر أرسل لنا هذا السطر: " + diag(), "err");
+    }, 25000);
+
     try {
+      // جلسة حديثة قبل الدفع: بعض الحالات لا تفتح النافذة بجلسة قديمة
+      try {
+        await window.Pi.authenticate(["username", "payments"], onIncompletePaymentFound);
+      } catch (e) { /* نكمل بالمحاولة على أي حال */ }
+
       await new Promise(function (resolve, reject) {
-        window.Pi.createPayment(
-          {
-            amount: total,
-            memo: "أحمد شوبس — " + n + " صنف",
-            metadata: { app: "ahmadshops", v: 1, items: items, total: total }
-          },
-          {
-            onReadyForServerApproval: async function (paymentId) {
-              try {
-                var r = await fetch(WORKER_URL + "/approve", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ paymentId: paymentId })
-                });
-                var d = await r.json().catch(function () { return {}; });
-                if (!r.ok || !d.ok) {
-                  setStatus("ما تمت الموافقة على الدفع: " + describeError(d), "err");
-                } else {
-                  setStatus("تمت الموافقة — أكمل الدفع من المحفظة.", "");
+        try {
+          window.Pi.createPayment(
+            {
+              amount: total,
+              memo: "أحمد شوبس — " + n + " صنف",
+              metadata: { app: "ahmadshops", v: 1, items: items, total: total }
+            },
+            {
+              onReadyForServerApproval: async function (paymentId) {
+                opened = true;
+                try {
+                  var r = await fetch(WORKER_URL + "/approve", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ paymentId: paymentId })
+                  });
+                  var d = await r.json().catch(function () { return {}; });
+                  if (!r.ok || !d.ok) {
+                    setStatus("ما تمت الموافقة على الدفع: " + describeError(d), "err");
+                  } else {
+                    setStatus("تمت الموافقة — أكمل الدفع من المحفظة.", "");
+                  }
+                } catch (e) {
+                  setStatus("ما وصلنا للخادم. تحقق من الإنترنت وحاول مرة ثانية.", "err");
                 }
-              } catch (e) {
-                setStatus("ما وصلنا للخادم. تحقق من الإنترنت وحاول مرة ثانية.", "err");
-              }
-            },
+              },
 
-            onReadyForServerCompletion: async function (paymentId, txid) {
-              try {
-                var r = await fetch(WORKER_URL + "/complete", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ paymentId: paymentId, txid: txid })
-                });
-                var d = await r.json().catch(function () { return {}; });
-                if (r.ok && d.ok && d.verified) {
-                  cart = [];
-                  updateSummary();
-                  setStatus("تم الدفع بنجاح ✅ رقم العملية: " + String(txid).slice(0, 12) + "…", "ok");
-                  resolve();
-                } else {
-                  setStatus("الدفع ما تأكد: " + describeError(d) + " — لا تعتبره مدفوع، وأرسل لنا رقم العملية: " + txid, "err");
-                  reject(new Error("complete_failed"));
+              onReadyForServerCompletion: async function (paymentId, txid) {
+                opened = true;
+                try {
+                  var r = await fetch(WORKER_URL + "/complete", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ paymentId: paymentId, txid: txid })
+                  });
+                  var d = await r.json().catch(function () { return {}; });
+                  if (r.ok && d.ok && d.verified) {
+                    cart = [];
+                    updateSummary();
+                    setStatus("تم الدفع بنجاح ✅ رقم العملية: " + String(txid).slice(0, 12) + "…", "ok");
+                    resolve();
+                  } else {
+                    setStatus("الدفع ما تأكد: " + describeError(d) + " — لا تعتبره مدفوع، وأرسل لنا رقم العملية: " + txid, "err");
+                    reject(new Error("complete_failed"));
+                  }
+                } catch (e) {
+                  setStatus("ما تأكد الدفع. أرسل لنا رقم العملية: " + txid, "err");
+                  reject(e);
                 }
-              } catch (e) {
-                setStatus("ما تأكد الدفع. أرسل لنا رقم العملية: " + txid, "err");
-                reject(e);
+              },
+
+              onCancel: function () {
+                setStatus("تم إلغاء الدفع.", "warn");
+                reject(new Error("cancelled"));
+              },
+
+              onError: function (err) {
+                var msg = err && err.message ? err.message : "غير معروف";
+                setStatus("صار خطأ في الدفع: " + msg + " | " + diag(), "err");
+                reject(err || new Error("error"));
               }
-            },
-
-            onCancel: function () {
-              setStatus("تم إلغاء الدفع.", "warn");
-              reject(new Error("cancelled"));
-            },
-
-            onError: function (err) {
-              setStatus("صار خطأ في الدفع: " + (err && err.message ? err.message : "غير معروف"), "err");
-              reject(err || new Error("error"));
             }
-          }
-        );
+          );
+        } catch (e) {
+          setStatus("تعذّر بدء الدفع: " + (e && e.message ? e.message : "خطأ غير معروف"), "err");
+          reject(e);
+        }
       });
     } catch (e) {
       // الرسالة المناسبة معروضة أصلاً في setStatus
     } finally {
+      settled = true;
+      clearTimeout(timer);
       busy = false;
       updateSummary();
     }
+  }
+
+  // سطر تشخيصي قصير يظهر على الشاشة عند التعليق، عشان نعرف وين المشكلة
+  function diag() {
+    return [
+      "origin=" + location.host,
+      "Pi=" + (window.Pi ? "yes" : "no"),
+      "createPayment=" + (window.Pi ? typeof window.Pi.createPayment : "n/a")
+    ].join(" | ");
   }
 
   /* ====== ٧. التشغيل ====== */
