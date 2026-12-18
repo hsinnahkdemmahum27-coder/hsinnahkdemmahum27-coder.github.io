@@ -1,4 +1,3 @@
-
 (function () {
   "use strict";
 
@@ -301,7 +300,7 @@
                   });
                   var d = await r.json().catch(function () { return {}; });
                   if (!r.ok || !d.ok) {
-                    setStatus("ما تمت الموافقة على الدفع: " + describeError(d), "err");
+                    setStatus("ما تمت الموافقة على الدفع (" + r.status + "): " + describeError(d) + (d && d.detail ? " | " + d.detail : ""), "err");
                   } else {
                     setStatus("تمت الموافقة — أكمل الدفع من المحفظة.", "");
                   }
@@ -374,6 +373,8 @@
   function start() {
     buildPanel();
     updateSummary();
+    // تسخين الخادم مسبقاً حتى لا تُستهلك مهلة الموافقة في أول طلب بارد
+    try { fetch(WORKER_URL + "/health", { cache: "no-store" }).catch(function () {}); } catch (e) {}
     initAuth();
   }
   if (document.readyState === "loading") {
