@@ -114,7 +114,8 @@ const PRODUCTS = [
   { name:"البلورية",     cat:"حلويات",  price:0.9, icon:"🍥", img:"images/baloriya.jpg" },
   { name:"الشعبيات",     cat:"حلويات",  price:0.9, icon:"🔺", img:"images/shaabiyat.jpg" }
 ];
-const CATEGORIES = ["حلويات","أطعمة"];
+// نعرض فقط الأقسام التي فيها منتجات، حتى لا يبقى تبويب فاضي
+const CATEGORIES = ["حلويات","أطعمة"].filter(c => PRODUCTS.some(p => p.cat === c));
 /* ============================================================ */
 
 let activeCat = CATEGORIES[0];
@@ -153,7 +154,8 @@ function render(){
     const thumbEl = card.querySelector(".thumb");
     if(p.img){
       const im = document.createElement("img");
-      im.src = IMG_BASE + p.img; im.alt = p.name; im.loading = "lazy";
+      // تحميل فوري: داخل إطار Pi لا يعمل التحميل المتأخر فتبقى الصور فارغة
+      im.src = IMG_BASE + p.img; im.alt = p.name; im.loading = "eager"; im.decoding = "async";
       // عنوان كامل: الصور تعمل حتى لو عُرضت الصفحة من نطاق آخر (مثل نطاق Pi)
       im.onerror = () => { thumbEl.textContent = p.icon; };
       thumbEl.appendChild(im);
@@ -175,7 +177,7 @@ document.getElementById("cartBtn").onclick = () => {
 
 render();
 </script>
-<script src="pi-pay-button.js"></script>
+<script src="pi-pay-button.js?v=2"></script>
 </body>
 </html>
 <script src="https://sdk.minepi.com/pi-sdk.js"></script>
