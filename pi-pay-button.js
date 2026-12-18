@@ -267,6 +267,8 @@
 
     var settled = false;
     var opened = false;
+    var resolvePayment = function () {};
+    var rejectPayment = function () {};
     var timer = setTimeout(function () {
       if (settled || opened) return;
       settled = true;
@@ -282,6 +284,8 @@
       } catch (e) { /* نكمل بالمحاولة على أي حال */ }
 
       await new Promise(function (resolve, reject) {
+        resolvePayment = resolve;
+        rejectPayment = reject;
         try {
           window.Pi.createPayment(
             {
@@ -290,50 +294,57 @@
               metadata: { app: "ahmadshops", v: 1, items: items, total: total }
             },
             {
-              onReadyForServerApproval: async function (paymentId) {
-                opened = true;
-                try {
-                  var r = await fetch(WORKER_URL + "/approve", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ paymentId: paymentId })
+              onReadyForServerApproval: function (paymentId) {
+              // علامة مرئية: إذا ظهرت هذه الجملة فالنداء وصل من Pi
+              opened = true;
+              setStatus("وصل طلب الموافقة — جاري إرساله للخادم...", "");
+              fetch(WORKER_URL + "/approve", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ paymentId: paymentId })
+              })
+                .then(function (r) {
+                  return r.json().catch(function () { return {}; }).then(function (d) {
+                    if (!r.ok || !d.ok) {
+                      setStatus("ما تمت الموافقة (" + r.status + "): " + describeError(d) + (d && d.detail ? " | " + d.detail : ""), "err");
+                    } else {
+                      setStatus("تمت الموافقة — أكمل الدفع من المحفظة.", "");
+                    }
                   });
-                  var d = await r.json().catch(function () { return {}; });
-                  if (!r.ok || !d.ok) {
-                    setStatus("ما تمت الموافقة على الدفع (" + r.status + "): " + describeError(d) + (d && d.detail ? " | " + d.detail : ""), "err");
-                  } else {
-                    setStatus("تمت الموافقة — أكمل الدفع من المحفظة.", "");
-                  }
-                } catch (e) {
-                  setStatus("ما وصلنا للخادم. تحقق من الإنترنت وحاول مرة ثانية.", "err");
-                }
-              },
+                })
+                .catch(function () {
+                  setStatus("وصل طلب الموافقة لكن الإرسال فشل (شبكة أو منع CORS). " + diag(), "err");
+                });
+            },
 
-              onReadyForServerCompletion: async function (paymentId, txid) {
-                opened = true;
-                try {
-                  var r = await fetch(WORKER_URL + "/complete", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ paymentId: paymentId, txid: txid })
+            onReadyForServerCompletion: function (paymentId, txid) {
+              opened = true;
+              setStatus("وصل تأكيد الدفع — جاري التحقق...", "");
+              fetch(WORKER_URL + "/complete", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ paymentId: paymentId, txid: txid })
+              })
+                .then(function (r) {
+                  return r.json().catch(function () { return {}; }).then(function (d) {
+                    if (r.ok && d.ok && d.verified) {
+                      cart = [];
+                      updateSummary();
+                      setStatus("تم الدفع بنجاح ✅ رقم العملية: " + String(txid).slice(0, 12) + "…", "ok");
+                      resolvePayment();
+                    } else {
+                      setStatus("الدفع ما تأكد: " + describeError(d) + " — لا تعتبره مدفوع، وأرسل لنا رقم العملية: " + txid, "err");
+                      rejectPayment(new Error("complete_failed"));
+                    }
                   });
-                  var d = await r.json().catch(function () { return {}; });
-                  if (r.ok && d.ok && d.verified) {
-                    cart = [];
-                    updateSummary();
-                    setStatus("تم الدفع بنجاح ✅ رقم العملية: " + String(txid).slice(0, 12) + "…", "ok");
-                    resolve();
-                  } else {
-                    setStatus("الدفع ما تأكد: " + describeError(d) + " — لا تعتبره مدفوع، وأرسل لنا رقم العملية: " + txid, "err");
-                    reject(new Error("complete_failed"));
-                  }
-                } catch (e) {
+                })
+                .catch(function (e) {
                   setStatus("ما تأكد الدفع. أرسل لنا رقم العملية: " + txid, "err");
-                  reject(e);
-                }
-              },
+                  rejectPayment(e);
+                });
+            },
 
-              onCancel: function () {
+            onCancel: function () {
                 setStatus("تم إلغاء الدفع.", "warn");
                 reject(new Error("cancelled"));
               },
