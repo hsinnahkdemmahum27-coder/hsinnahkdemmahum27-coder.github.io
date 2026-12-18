@@ -57,6 +57,7 @@
     aspect-ratio:1/1;background:linear-gradient(135deg,#eef4ef,#dde9e1);
     display:grid;place-items:center;color:#9db3a5;font-size:34px;
   }
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
   .body{padding:12px 12px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
   .name{font-weight:700;font-size:15px;margin:0}
   .price{color:var(--green);font-weight:800;font-size:15px}
@@ -96,15 +97,15 @@
    عدّل المنتجات من هنا فقط: الاسم، القسم، السعر بعملة Pi، والرمز
    ============================================================ */
 const PRODUCTS = [
-  { name:"مهلبية",      cat:"حلويات",  price:0.7, icon:"🍮" },
-  { name:"أرز بحليب",   cat:"حلويات",  price:0.8, icon:"🍚" },
+  { name:"مهلبية",      cat:"حلويات",  price:0.7, icon:"🍮", img:"images/muhallebi.jpg" },
+  { name:"أرز بحليب",   cat:"حلويات",  price:0.8, icon:"🍚", img:"images/rice-pudding.jpg" },
   { name:"حلوى الجبن",  cat:"حلويات",  price:0.9, icon:"🧀" },
   { name:"معجوقة",      cat:"حلويات",  price:0.9, icon:"🥮" },
-  { name:"بقلاوة",      cat:"حلويات",  price:0.9, icon:"🥐" },
-  { name:"كنافة",       cat:"حلويات",  price:0.9, icon:"🥧" },
-  { name:"نابلسية",     cat:"حلويات",  price:0.9, icon:"🍰" },
+  { name:"بقلاوة",      cat:"حلويات",  price:0.9, icon:"🥐", img:"images/baklava.jpg" },
+  { name:"كنافة",       cat:"حلويات",  price:0.9, icon:"🥧", img:"images/kunafa.jpg" },
+  { name:"نابلسية",     cat:"حلويات",  price:0.9, icon:"🍰", img:"images/nabulsiyya.jpg" },
   { name:"أسوار الست",  cat:"حلويات",  price:0.9, icon:"🍩" },
-  { name:"هريسة",       cat:"حلويات",  price:0.8, icon:"🧁" }
+  { name:"هريسة",       cat:"حلويات",  price:0.8, icon:"🧁", img:"images/hareesa.jpg" }
 ];
 const CATEGORIES = ["حلويات","أطعمة","قطع غيار"];
 /* ============================================================ */
@@ -136,12 +137,21 @@ function render(){
     const card = document.createElement("article");
     card.className = "card";
     card.innerHTML =
-      '<div class="thumb">' + p.icon + '</div>' +
+      '<div class="thumb"></div>' +
       '<div class="body">' +
         '<h3 class="name">' + p.name + '</h3>' +
         '<div class="price">' + p.price + ' Pi</div>' +
         '<button class="add">أضف للسلة</button>' +
       '</div>';
+    const thumbEl = card.querySelector(".thumb");
+    if(p.img){
+      const im = document.createElement("img");
+      im.src = p.img; im.alt = p.name; im.loading = "lazy";
+      im.onerror = () => { thumbEl.textContent = p.icon; };
+      thumbEl.appendChild(im);
+    } else {
+      thumbEl.textContent = p.icon;
+    }
     card.querySelector(".add").onclick = () => {
       cart++; countEl.textContent = cart; countEl.classList.add("on");
       card.querySelector(".add").textContent = "تمت الإضافة ✓";
