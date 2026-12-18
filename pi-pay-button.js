@@ -163,7 +163,7 @@
     } catch (e) { /* تجاهل: ما نوقف الصفحة */ }
   }
 
-  (async function initAuth() {
+  async function initAuth() {
     // Pi Browser يعرّف نفسه في الـ user agent. المتصفح العادي يحمّل نفس SDK
     // لكن تسجيل الدخول يفشل فيه، فنعرض التنبيه من البداية بدل انتظار الفشل.
     var likelyPiBrowser = /PiBrowser|Pi Browser/i.test(navigator.userAgent || "");
@@ -176,7 +176,11 @@
     }
     try { await window.Pi.init({ version: "2.0" }); } catch (e) { /* مهيّأ مسبقاً من الصفحة */ }
     try {
-      var auth = await window.Pi.authenticate(["username", "payments"], onIncompletePaymentFound);
+      // بعض المتصفحات تترك authenticate معلّقاً بلا رد ولا خطأ — نضع سقفاً للانتظار
+      var auth = await Promise.race([
+        window.Pi.authenticate(["username", "payments"], onIncompletePaymentFound),
+        new Promise(function (_, rej) { setTimeout(function () { rej(new Error("auth_timeout")); }, 12000); })
+      ]);
       authed = true;
       var uname = auth && auth.user && auth.user.username ? auth.user.username : "";
       setStatus("تم تسجيل الدخول" + (uname ? " (@" + uname + ")" : "") + " — جاهز للدفع.", "ok");
@@ -185,7 +189,7 @@
       setStatus("ما قدرنا نسجل الدخول بحساب Pi. افتح الصفحة داخل Pi Browser وحاول مرة ثانية.", "err");
     }
     updateSummary();
-  })();
+  }
 
   /* ====== ٦. الدفع ====== */
   function describeError(d) {
@@ -291,10 +295,14 @@
   }
 
   /* ====== ٧. التشغيل ====== */
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { buildPanel(); updateSummary(); });
-  } else {
+  function start() {
     buildPanel();
     updateSummary();
+    initAuth();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
   }
 })();
