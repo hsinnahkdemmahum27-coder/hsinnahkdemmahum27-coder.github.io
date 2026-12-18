@@ -42,7 +42,8 @@
       "#piPayBox .pipay-total{font-weight:800;color:#1b6b3a}" +
       "#piPayBox .pipay-btn{width:100%;margin-top:10px;border:none;border-radius:12px;padding:14px;font-family:inherit;font-weight:800;font-size:15px;background:#1b6b3a;color:#fff;cursor:pointer}" +
       "#piPayBox .pipay-btn:disabled{background:#c9d6ce;color:#6b7d72;cursor:default}" +
-      "#piPayBox .pipay-status{margin:10px 0 0;font-size:13px;line-height:1.7;color:#6b7d72;min-height:18px}" +
+      "#piPayBox .pipay-login{width:100%;margin-top:8px;border:2px solid #1b6b3a;border-radius:12px;padding:12px;font-family:inherit;font-weight:800;font-size:15px;background:#fff;color:#1b6b3a;cursor:pointer}" +
+      "#piPayBox .pipay-status{margin:10px 0 0;font-size:13px;line-height:1.7;color:#6b7d72;min-height:18px;word-break:break-word}" +
       "#piPayBox .pipay-status.ok{color:#1b6b3a}" +
       "#piPayBox .pipay-status.err{color:#c0392b}" +
       "#piPayBox .pipay-status.warn{color:#a06a00}";
@@ -55,6 +56,7 @@
       '<p class="pipay-line pipay-count">السلة فاضية</p>' +
       '<p class="pipay-line pipay-total">الإجمالي: 0 Pi</p>' +
       '<button type="button" class="pipay-btn" disabled>ادفع بـ Pi</button>' +
+      '<button type="button" class="pipay-login" style="display:none">سجّل الدخول بـ Pi</button>' +
       '<p class="pipay-status">جاري التحقق من حساب Pi...</p>';
 
     var footer = document.querySelector("footer");
@@ -65,8 +67,10 @@
     els.count = box.querySelector(".pipay-count");
     els.total = box.querySelector(".pipay-total");
     els.btn = box.querySelector(".pipay-btn");
+    els.login = box.querySelector(".pipay-login");
     els.status = box.querySelector(".pipay-status");
     els.btn.addEventListener("click", pay);
+    els.login.addEventListener("click", function () { initAuth(); });
   }
 
   function setStatus(msg, kind) {
@@ -163,31 +167,52 @@
     } catch (e) { /* تجاهل: ما نوقف الصفحة */ }
   }
 
+  function errText(e) {
+    if (!e) return "unknown";
+    var t = e.message || e.error || String(e);
+    return String(t).slice(0, 220);
+  }
+
   async function initAuth() {
-    // Pi Browser يعرّف نفسه في الـ user agent. المتصفح العادي يحمّل نفس SDK
-    // لكن تسجيل الدخول يفشل فيه، فنعرض التنبيه من البداية بدل انتظار الفشل.
-    var likelyPiBrowser = /PiBrowser|Pi Browser/i.test(navigator.userAgent || "");
-    if (!likelyPiBrowser) setStatus("الدفع بعملة Pi يعمل داخل Pi Browser فقط.", "warn");
+    if (els.login) els.login.style.display = "none";
+    setStatus("جاري التحقق من حساب Pi...", "");
 
     var hasPi = await waitForPi(8000);
     if (!hasPi) {
-      setStatus("الدفع بعملة Pi يعمل داخل Pi Browser فقط.", "warn");
+      setStatus("مكتبة Pi لم تُحمّل في هذه الصفحة. " + diag(), "err");
+      if (els.login) els.login.style.display = "block";
       return;
     }
-    try { await window.Pi.init({ version: "2.0" }); } catch (e) { /* مهيّأ مسبقاً من الصفحة */ }
+
+    try { await window.Pi.init({ version: "2.0" }); } catch (e) { }
+
     try {
-      // بعض المتصفحات تترك authenticate معلّقاً بلا رد ولا خطأ — نضع سقفاً للانتظار
       var auth = await Promise.race([
         window.Pi.authenticate(["username", "payments"], onIncompletePaymentFound),
-        new Promise(function (_, rej) { setTimeout(function () { rej(new Error("auth_timeout")); }, 12000); })
+        new Promise(function (_, rej) { setTimeout(function () { rej(new Error("auth_timeout_12s")); }, 12000); })
       ]);
       authed = true;
       var uname = auth && auth.user && auth.user.username ? auth.user.username : "";
       setStatus("تم تسجيل الدخول" + (uname ? " (@" + uname + ")" : "") + " — جاهز للدفع.", "ok");
       showUserBanner(uname);
-    } catch (e) {
-      authed = false;
-      setStatus("ما قدرنا نسجل الدخول بحساب Pi. افتح الصفحة داخل Pi Browser وحاول مرة ثانية.", "err");
+      updateSummary();
+      return;
+    } catch (e1) {
+      try {
+        var auth2 = await window.Pi.authenticate(["username"], onIncompletePaymentFound);
+        var u2 = auth2 && auth2.user && auth2.user.username ? auth2.user.username : "";
+        authed = false;
+        setStatus(
+          "تم الدخول" + (u2 ? " (@" + u2 + ")" : "") + " لكن Pi رفض صلاحية الدفع (payments): " +
+          errText(e1) + " | " + diag(),
+          "err"
+        );
+        showUserBanner(u2);
+      } catch (e2) {
+        authed = false;
+        setStatus("فشل تسجيل الدخول: " + errText(e2) + " | " + diag(), "err");
+      }
+      if (els.login) els.login.style.display = "block";
     }
     updateSummary();
   }
